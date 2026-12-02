@@ -141,20 +141,24 @@ build_modules() {
     m INSTALL_MOD_PATH=modules INSTALL_MOD_STRIP=1 modules_install
     modules_out="out/modules/lib/modules/$(ls -t out/modules/lib/modules/ | head -n1)"
 
-    ksu_path="$(find $modules_out -name 'kernelsu.ko' -print -quit)"
-    if [ -n "$ksu_path" ]; then
-        mv "$ksu_path" out
-        echo_i "Copied to out/kernelsu.ko"
-    else
-        echo_e "Unable to locate ksu module!"
+    if grep -q '^CONFIG_KSU=m' out/.config; then
+        ksu_path="$(find $modules_out -name 'kernelsu.ko' -print -quit)"
+        if [ -n "$ksu_path" ]; then
+            mv "$ksu_path" out
+            echo_i "Copied to out/kernelsu.ko"
+        else
+            echo_e "Unable to locate ksu module!"
+        fi
     fi
 
-    susfs_path="$(find $modules_out -name 'susfs_guard_lkm.ko' -print -quit)"
-    if [ -n "$susfs_path" ]; then
-        mv "$susfs_path" out
-        echo_i "Copied to out/susfs_guard_lkm.ko"
-    else
-        echo_w "Unable to locate susfs module!"
+    if grep -q '^CONFIG_KSU_SUSFS=m' out/.config; then
+        susfs_path="$(find $modules_out -name 'susfs_guard_lkm.ko' -print -quit)"
+        if [ -n "$susfs_path" ]; then
+            mv "$susfs_path" out
+            echo_i "Copied to out/susfs_guard_lkm.ko"
+        else
+            echo_w "Unable to locate susfs module!"
+        fi
     fi
 
     echo_i "Building techpack modules..."
@@ -275,8 +279,8 @@ m olddefconfig
 scripts/config --file out/.config \
     --set-str LOCALVERSION "-$BRANCH" \
     -d LOCALVERSION_AUTO \
-    -m CONFIG_KSU \
-    -m CONFIG_KSU_SUSFS
+    -e CONFIG_KSU \
+    -e CONFIG_KSU_SUSFS
 m olddefconfig
 $NO_LTO && {
     scripts/config --file out/.config \

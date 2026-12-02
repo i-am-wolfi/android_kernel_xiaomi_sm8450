@@ -114,8 +114,8 @@ jobs:
                      SYSVIPC POSIX_MQUEUE PID_NS IPC_NS USER_NS; do
             grep -qE "^CONFIG_${opt}=(y|m)" out/.config
           done
-          grep -q '^CONFIG_KSU=m' out/.config
-          grep -q '^CONFIG_KSU_SUSFS=m' out/.config
+          grep -q '^CONFIG_KSU=y' out/.config
+          grep -q '^CONFIG_KSU_SUSFS=y' out/.config
           grep -q '^CONFIG_SYSVIPC=y' out/.config
 
       - name: Build kernel, modules and DTBs
@@ -142,10 +142,13 @@ jobs:
           cp -a "$STAGE/dtbs" "$OUT/dtbs"
           cp -a "$STAGE/vendor_ramdisk" "$OUT/vendor_ramdisk"
           cp -a "$STAGE/vendor_dlkm" "$OUT/vendor_dlkm"
-          cp -v "$KDIR/out/kernelsu.ko" "$OUT/"
-          cp -v "$KDIR/out/susfs_guard_lkm.ko" "$OUT/"
           cp -v "$KDIR/out/.config" "$OUT/config"
           cp -v "$KDIR/out/System.map" "$OUT/"
+          for ko in kernelsu.ko susfs_guard_lkm.ko; do
+            if [ -f "$KDIR/out/$ko" ]; then
+              cp -v "$KDIR/out/$ko" "$OUT/"
+            fi
+          done
           {
             echo "commit=$(git -C "$KDIR" rev-parse HEAD)"
             echo "branch=$(git -C "$KDIR" branch --show-current)"

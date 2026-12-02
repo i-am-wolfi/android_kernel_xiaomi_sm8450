@@ -10,7 +10,7 @@ index eef9f70a..5e0b30c1 100644
 +
  # Keep a new line here!! Because someone may append config
 diff --git a/kernel/Kconfig b/kernel/Kconfig
-index 88e22811..45043ea3 100644
+index 88e22811..902b0cf4 100644
 --- a/kernel/Kconfig
 +++ b/kernel/Kconfig
 @@ -43,4 +43,13 @@ config KSU_X86_PATCH_SYSCALL_DISPATCHER
@@ -20,9 +20,9 @@ index 88e22811..45043ea3 100644
 +config KSU_SUSFS
 +	tristate "KernelSU-Next SUSFS guard support"
 +	depends on KSU && KPROBES && MODULES
-+	default m
++	default y
 +	help
-+	  Build the SUSFS guard LKM (susfs_guard_lkm.ko) as part of the kernel build.
++	  Build the SUSFS guard in-tree as part of the kernel image.
 +	  It provides kernel-level hide hooks used by KernelSU-Next. Mount hiding
 +	  stays disabled by default for Droidspaces compatibility.
 +
