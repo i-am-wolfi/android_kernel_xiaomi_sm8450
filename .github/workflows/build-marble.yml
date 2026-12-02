@@ -138,7 +138,7 @@ jobs:
           OUT="$GITHUB_WORKSPACE/artifacts"
           mkdir -p "$OUT"
           cp -v "$STAGE/Image" "$OUT/"
-          cp -v "$STAGE/dtbo.img" "$OUT/"
+          cp -v "$STAGE/dtbs/dtbo.img" "$OUT/"
           cp -a "$STAGE/dtbs" "$OUT/dtbs"
           cp -a "$STAGE/vendor_ramdisk" "$OUT/vendor_ramdisk"
           cp -a "$STAGE/vendor_dlkm" "$OUT/vendor_dlkm"
