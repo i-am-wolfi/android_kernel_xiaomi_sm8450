@@ -1,0 +1,59 @@
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+index eef9f70a..5e0b30c1 100644
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -208,4 +208,6 @@ ccflags-y += -DKSU_NEW_DCACHE_FLUSH=$(KSU_NEW_DCACHE_FLUSH)
+ ccflags-y += -Wno-strict-prototypes -Wno-int-conversion -Wno-gcc-compat -Wno-missing-prototypes -Wno-missing-declarations
+ ccflags-y += -Wno-declaration-after-statement -Wno-unused-function -Wno-unused-variable
+ 
++obj-$(CONFIG_KSU_SUSFS) += susfs/
++
+ # Keep a new line here!! Because someone may append config
+diff --git a/kernel/Kconfig b/kernel/Kconfig
+index 88e22811..45043ea3 100644
+--- a/kernel/Kconfig
++++ b/kernel/Kconfig
+@@ -43,4 +43,13 @@ config KSU_X86_PATCH_SYSCALL_DISPATCHER
+ 	  Dynamically patch x64's hardened syscall dispatcher to support syscall hooks. This is a
+ 	  replacement for a kernel source code patch, and is useful for x86_64 LKM mode.
+ 
++config KSU_SUSFS
++	tristate "KernelSU-Next SUSFS guard support"
++	depends on KSU && KPROBES && MODULES
++	default m
++	help
++	  Build the SUSFS guard LKM (susfs_guard_lkm.ko) as part of the kernel build.
++	  It provides kernel-level hide hooks used by KernelSU-Next. Mount hiding
++	  stays disabled by default for Droidspaces compatibility.
++
+ endmenu
+diff --git a/kernel/susfs/Makefile b/kernel/susfs/Makefile
+index f933e3fa..40871a98 100644
+--- a/kernel/susfs/Makefile
++++ b/kernel/susfs/Makefile
+@@ -6,7 +6,13 @@
+ # Only the shipping module is built, and this objs list is the whole of it: the probe/test
+ # modules that were used while working the hooks out are not in this tree any more.
+ 
++# In-tree: controlled by CONFIG_KSU_SUSFS (set via build.sh).
++# Standalone/extmod builds (no CONFIG_KSU_SUSFS) keep the old obj-m behaviour.
++ifneq ($(CONFIG_KSU_SUSFS),)
++obj-$(CONFIG_KSU_SUSFS) += susfs_guard_lkm.o
++else
+ obj-m += susfs_guard_lkm.o
++endif
+ 
+ susfs_guard_lkm-objs := susfs_main.o susfs_main_data.o susfs_main_phys.o patch_memory.o symbol_resolver.o lsm_hook.o susfs_hook_engine.o susfs_hooks.o \
+               susfs_uname.o susfs_uname_data.o susfs_uname_policy.o susfs_uname_phys.o \
+@@ -27,7 +33,10 @@ susfs_guard_lkm-objs += HooKern/hk.o HooKern/hk_ksym.o HooKern/hk_patch.o HooKer
+               HooKern/hk_inline.o
+ 
+ # HooKern hook engine (patch + inline for the s_show/m_show experiment).
+-ccflags-y += -I$(src)/HooKern
++# $(src) is relative when kbuild builds this directory in-tree with O=out, so
++# anchor it to $(srctree); external/module builds pass an absolute $(src).
++KSU_SUSFS_SRCDIR := $(if $(filter /%,$(src)),$(src),$(srctree)/$(src))
++ccflags-y += -I$(KSU_SUSFS_SRCDIR)/HooKern
+ ccflags-y += -DHK_NO_KPROBE -DHK_NO_KRETPROBE -DHK_NO_PTR -DHK_NO_SIGHOOK -DHK_NO_REDIR
+ # HooKern resolves and calls its own function pointers at run time; KCFI cannot
+ # type-check those intentionally raw calls.  Keep the module-local wrappers

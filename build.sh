@@ -7,7 +7,12 @@ SECONDS=0 # start builtin bash timer
 KP_ROOT="$(realpath ../..)"
 TC_DIR="$KP_ROOT/prebuilts-master/clang/host/linux-x86/clang-r596125"
 PREBUILTS_DIR="$KP_ROOT/prebuilts/kernel-build-tools/linux-x86"
-BRANCH="$(git branch --show-current)"
+BRANCH="${BRANCH:-$(git branch --show-current)}"
+# CI checkouts are detached; fall back to the target branch name.
+if [ -z "$BRANCH" ] || [ "$BRANCH" = "HEAD" ]; then
+    BRANCH="$(git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null | sed 's|^origin/||')"
+fi
+[ -z "$BRANCH" ] && BRANCH="calcite"
 MODULES_REPO="sm8450-modules"
 DT_REPO="sm8450-devicetrees"
 
@@ -58,9 +63,9 @@ VBOOT_DIR="$KERNEL_DIR/vendor_ramdisk"
 VDLKM_DIR="$KERNEL_DIR/vendor_dlkm"
 
 DEFCONFIG="gki_defconfig"
-DEFCONFIGS="vendor/waipio_GKI.config \
-vendor/xiaomi_GKI.config \
-vendor/debugfs.config"
+DEFCONFIGS="arch/arm64/configs/vendor/waipio_GKI.config \
+arch/arm64/configs/vendor/xiaomi_GKI.config \
+arch/arm64/configs/vendor/debugfs.config"
 
 MODULES_SRC="../$MODULES_REPO/qcom/opensource"
 MODULES="mmrm-driver \
@@ -231,12 +236,17 @@ build_dtbs() {
         rm -f $DTB_COPY_TO/*.dtb
         cp out/dtbs/*.dtb $DTB_COPY_TO
     else
-        rm -f $DTB_COPY_TO
-        cat out/dtbs/*.dtb >> $DTB_COPY_TO
+        # A fresh device tree checkout has no dtbs/ directory yet.
+        mkdir -p "$DTB_COPY_TO"
+        cp out/dtbs/*.dtb $DTB_COPY_TO
     fi
     echo_i "Copied dtb(s) to $DTB_COPY_TO."
 
-    mkdtboimg.py create $DTBO_COPY_TO --page_size=4096 out/dtbs/*.dtbo
+    if command -v mkdtboimg.py >/dev/null 2>&1; then
+        mkdtboimg.py create $DTBO_COPY_TO --page_size=4096 out/dtbs/*.dtbo
+    else
+        mkdtboimg create $DTBO_COPY_TO --page_size=4096 out/dtbs/*.dtbo
+    fi
     echo_i "Generated dtbo.img to $DTBO_COPY_TO".
 }
 
@@ -254,18 +264,25 @@ $DO_CLEAN && {
 
 mkdir -p out
 
+echo_i "Applying KernelSU-Next patches..."
+./scripts/apply-ksun-patches.sh
+
 echo_i "Generating config..."
 m $DEFCONFIG
-m ./scripts/kconfig/merge_config.sh $DEFCONFIGS vendor/${TARGET}_GKI.config
+./scripts/kconfig/merge_config.sh -m -O out out/.config \
+    $DEFCONFIGS arch/arm64/configs/vendor/${TARGET}_GKI.config
+m olddefconfig
 scripts/config --file out/.config \
     --set-str LOCALVERSION "-$BRANCH" \
     -d LOCALVERSION_AUTO \
     -m CONFIG_KSU \
     -m CONFIG_KSU_SUSFS
+m olddefconfig
 $NO_LTO && {
     scripts/config --file out/.config \
         --set-str LOCALVERSION "-${BRANCH}-nolto" \
         -d LTO_CLANG_FULL -d LTO_CLANG_THIN -e LTO_NONE
+    m olddefconfig
     echo_i "Disabled LTO!"
 }
 
