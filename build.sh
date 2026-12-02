@@ -230,7 +230,7 @@ build_dtbs() {
         out/arch/arm64/boot/dts/vendor/qcom/$DTBO_WILDCARD.dtbo \
         out/dtbs-base
     rm -f out/arch/arm64/boot/dts/vendor/qcom/*.dtbo
-    ../../build/android/merge_dtbs.py out/dtbs-base out/arch/arm64/boot/dts/vendor/qcom/ out/dtbs || exit $?
+    python3 ../../build/android/merge_dtbs.py out/dtbs-base out/arch/arm64/boot/dts/vendor/qcom/ out/dtbs || exit $?
 
     if [ -d "$DTB_COPY_TO" ]; then
         rm -f $DTB_COPY_TO/*.dtb
