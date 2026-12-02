@@ -1,0 +1,172 @@
+name: Build marble kernel
+
+on:
+  push:
+    branches:
+      - calcite
+  workflow_dispatch:
+    inputs:
+      no_lto:
+        description: "Disable ThinLTO (faster/lighter CI build)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-marble-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: KernelSU-Next + SUSFS + Droidspaces
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    permissions:
+      contents: read
+
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          tool-cache: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Set up swap and host dependencies
+        run: |
+          set -eux
+          sudo fallocate -l 12G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=12288 status=none
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison cpio device-tree-compiler flex libelf-dev libssl-dev \
+            lz4 python3 rsync zip
+          df -h
+          free -h
+
+      - name: Checkout kernel
+        uses: actions/checkout@v4
+        with:
+          path: kernel_platform/xiaomi/sm8450
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Clone AOSPA kernel dependencies
+        run: |
+          set -eux
+          KP="$GITHUB_WORKSPACE/kernel_platform"
+          git clone --depth 1 --branch calcite \
+            https://github.com/aospa-shadedark/android_kernel_xiaomi_sm8450-devicetrees \
+            "$KP/xiaomi/sm8450-devicetrees"
+          git clone --depth 1 --branch calcite \
+            https://github.com/aospa-shadedark/android_kernel_xiaomi_sm8450-modules \
+            "$KP/xiaomi/sm8450-modules"
+          mkdir -p "$KP/build/android"
+          curl -fsSL --retry 5 --retry-delay 5 \
+            -o "$KP/build/android/merge_dtbs.py" \
+            https://raw.githubusercontent.com/pa-gr/android_kernel_build/uvite-xiaomi-sm8450/android/merge_dtbs.py
+
+      - name: Fetch prebuilts
+        run: |
+          set -eux
+          KP="$GITHUB_WORKSPACE/kernel_platform"
+          CLANG_DIR="$KP/prebuilts-master/clang/host/linux-x86/clang-r596125"
+          KBT_DIR="$KP/prebuilts/kernel-build-tools/linux-x86"
+          mkdir -p "$CLANG_DIR" "$KP/prebuilts/kernel-build-tools"
+          curl -fsSL --retry 5 --retry-delay 5 \
+            -o /tmp/clang-r596125.tar.gz \
+            'https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android17-release/clang-r596125.tar.gz'
+          tar xzf /tmp/clang-r596125.tar.gz -C "$CLANG_DIR"
+          rm -f /tmp/clang-r596125.tar.gz
+          curl -fsSL --retry 5 --retry-delay 5 \
+            -o /tmp/kernel-build-tools.tar.gz \
+            'https://codeload.github.com/pa-gr/android_kernel_prebuilts_build-tools/tar.gz/refs/heads/uvite-xiaomi-sm8450'
+          mkdir -p /tmp/kernel-build-tools
+          tar xzf /tmp/kernel-build-tools.tar.gz -C /tmp/kernel-build-tools --strip-components=1
+          mv /tmp/kernel-build-tools/linux-x86 "$KBT_DIR"
+          rm -rf /tmp/kernel-build-tools /tmp/kernel-build-tools.tar.gz
+          chmod +x "$KBT_DIR/bin/"*
+          "$KBT_DIR/bin/dtc" --version
+          "$CLANG_DIR/bin/clang" --version
+
+      - name: Prepare workspace
+        run: |
+          set -eux
+          KDIR="$GITHUB_WORKSPACE/kernel_platform/xiaomi/sm8450"
+          SRC_ROOT="$GITHUB_WORKSPACE/aospa"
+          mkdir -p "$SRC_ROOT/device/xiaomi/marble-kernel/dtbs"
+          printf 'SRC_ROOT=%s\n' "$SRC_ROOT" > "$KDIR/.build.rc"
+          cd "$KDIR"
+          git checkout -B calcite
+
+      - name: Validate configuration
+        working-directory: kernel_platform/xiaomi/sm8450
+        run: |
+          set -eux
+          ./build.sh --only-config marble
+          for opt in KSU KSU_SUSFS LTO_CLANG_THIN CFI_CLANG KASAN_HW_TAGS \
+                     SYSVIPC POSIX_MQUEUE PID_NS IPC_NS USER_NS; do
+            grep -qE "^CONFIG_${opt}=(y|m)" out/.config
+          done
+          grep -q '^CONFIG_KSU=m' out/.config
+          grep -q '^CONFIG_KSU_SUSFS=m' out/.config
+          grep -q '^CONFIG_SYSVIPC=y' out/.config
+
+      - name: Build kernel, modules and DTBs
+        working-directory: kernel_platform/xiaomi/sm8450
+        env:
+          NO_LTO: ${{ inputs.no_lto }}
+        run: |
+          set -o pipefail
+          if [ "${NO_LTO}" = "true" ]; then
+            ./build.sh --no-lto marble 2>&1 | tee build.log
+          else
+            ./build.sh marble 2>&1 | tee build.log
+          fi
+
+      - name: Collect artifacts
+        run: |
+          set -eux
+          KDIR="$GITHUB_WORKSPACE/kernel_platform/xiaomi/sm8450"
+          STAGE="$GITHUB_WORKSPACE/aospa/device/xiaomi/marble-kernel"
+          OUT="$GITHUB_WORKSPACE/artifacts"
+          mkdir -p "$OUT"
+          cp -v "$STAGE/Image" "$OUT/"
+          cp -v "$STAGE/dtbo.img" "$OUT/"
+          cp -a "$STAGE/dtbs" "$OUT/dtbs"
+          cp -a "$STAGE/vendor_ramdisk" "$OUT/vendor_ramdisk"
+          cp -a "$STAGE/vendor_dlkm" "$OUT/vendor_dlkm"
+          cp -v "$KDIR/out/kernelsu.ko" "$OUT/"
+          cp -v "$KDIR/out/susfs_guard_lkm.ko" "$OUT/"
+          cp -v "$KDIR/out/.config" "$OUT/config"
+          cp -v "$KDIR/out/System.map" "$OUT/"
+          {
+            echo "commit=$(git -C "$KDIR" rev-parse HEAD)"
+            echo "branch=$(git -C "$KDIR" branch --show-current)"
+            echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "no_lto=${NO_LTO:-false}"
+          } > "$OUT/build-info.txt"
+          (cd "$OUT" && zip -r "$GITHUB_WORKSPACE/marble-kernel-${{ github.run_number }}.zip" .)
+          ls -lhR "$OUT"
+
+      - name: Upload kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: marble-kernel-${{ github.run_number }}
+          path: marble-kernel-${{ github.run_number }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_number }}
+          path: kernel_platform/xiaomi/sm8450/build.log
+          if-no-files-found: ignore
