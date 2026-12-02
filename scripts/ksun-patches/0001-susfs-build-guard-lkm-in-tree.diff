@@ -74,3 +74,53 @@ index f933e3fa..77127532 100644
  ccflags-y += -DHK_NO_KPROBE -DHK_NO_KRETPROBE -DHK_NO_PTR -DHK_NO_SIGHOOK -DHK_NO_REDIR
  # HooKern resolves and calls its own function pointers at run time; KCFI cannot
  # type-check those intentionally raw calls.  Keep the module-local wrappers
+diff --git a/kernel/susfs/imports_guard.c b/kernel/susfs/imports_guard.c
+index 1231ece9..3ff4efd3 100644
+--- a/kernel/susfs/imports_guard.c
++++ b/kernel/susfs/imports_guard.c
+@@ -129,10 +129,22 @@ static const struct susfs_import susfs_imports[] = {
+     IMP(mutex_lock),
+     IMP(mutex_trylock),
+     IMP(mutex_unlock),
++    /* These are out-of-line only when the matching inline option is off.
++     * With the inline option on, the callers use the __raw_* static inline
++     * and the symbol does not exist in the kernel at all, so listing it here
++     * would make this guard the unresolved symbol it exists to catch. */
++#ifndef CONFIG_INLINE_SPIN_LOCK
+     IMP(_raw_spin_lock),
++#endif
++#ifndef CONFIG_INLINE_SPIN_LOCK_IRQSAVE
+     IMP(_raw_spin_lock_irqsave),
++#endif
++#ifdef CONFIG_UNINLINE_SPIN_UNLOCK
+     IMP(_raw_spin_unlock),
++#endif
++#ifndef CONFIG_INLINE_SPIN_UNLOCK_IRQRESTORE
+     IMP(_raw_spin_unlock_irqrestore),
++#endif
+     IMP(__rcu_read_lock),
+     IMP(__rcu_read_unlock),
+     IMP(__put_cred),
+diff --git a/kernel/susfs/spoof_cmdline_phys.c b/kernel/susfs/spoof_cmdline_phys.c
+index ef81757a..cedf68b6 100644
+--- a/kernel/susfs/spoof_cmdline_phys.c
++++ b/kernel/susfs/spoof_cmdline_phys.c
+@@ -11,8 +11,18 @@
+ #include "spoof_cmdline_phys.h"
+ #include "susfs_core.h"
+ 
++/*
++ * The runtime bootconfig pointer arrived after 5.10; this tree has neither it
++ * nor /proc/bootconfig.  Built into the image there is no loader to absolutize
++ * the symbol, so provide a private definition to keep the link working.  The
++ * module build keeps the extern and lets ksud insmod relocate it via kallsyms.
++ */
++#ifndef MODULE
++char *saved_boot_config;
++#else
+ /* unexported static var; ksud insmod relocates it via kallsyms */
+ extern char *saved_boot_config;
++#endif
+ 
+ /* Free what nobody can still be reading.  Retiring without ever freeing leaked
+  * up to 8 KB per set() for the module's lifetime, unbounded over repeated
