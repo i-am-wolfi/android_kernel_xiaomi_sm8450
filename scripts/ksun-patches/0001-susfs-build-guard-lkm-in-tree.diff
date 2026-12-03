@@ -102,25 +102,16 @@ index 1231ece9..3ff4efd3 100644
      IMP(__rcu_read_unlock),
      IMP(__put_cred),
 diff --git a/kernel/susfs/spoof_cmdline_phys.c b/kernel/susfs/spoof_cmdline_phys.c
-index ef81757a..cedf68b6 100644
+index ef81757a..3ea84fcc 100644
 --- a/kernel/susfs/spoof_cmdline_phys.c
 +++ b/kernel/susfs/spoof_cmdline_phys.c
-@@ -11,8 +11,18 @@
+@@ -11,7 +11,8 @@
  #include "spoof_cmdline_phys.h"
  #include "susfs_core.h"
  
-+/*
-+ * The runtime bootconfig pointer arrived after 5.10; this tree has neither it
-+ * nor /proc/bootconfig.  Built into the image there is no loader to absolutize
-+ * the symbol, so provide a private definition to keep the link working.  The
-+ * module build keeps the extern and lets ksud insmod relocate it via kallsyms.
-+ */
-+#ifndef MODULE
-+char *saved_boot_config;
-+#else
- /* unexported static var; ksud insmod relocates it via kallsyms */
+-/* unexported static var; ksud insmod relocates it via kallsyms */
++/* Kernel's /proc/bootconfig pointer; the in-tree build links to it directly,
++ * the module build lets ksud insmod relocate it via kallsyms. */
  extern char *saved_boot_config;
-+#endif
  
  /* Free what nobody can still be reading.  Retiring without ever freeing leaked
-  * up to 8 KB per set() for the module's lifetime, unbounded over repeated

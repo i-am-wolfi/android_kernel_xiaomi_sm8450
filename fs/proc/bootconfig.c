@@ -10,7 +10,16 @@
 #include <linux/bootconfig.h>
 #include <linux/slab.h>
 
+/*
+ * The in-tree SUSFS guard replaces this pointer to spoof /proc/bootconfig.
+ * It needs external linkage for the direct link; the module build keeps
+ * resolving the symbol through kallsyms.
+ */
+#ifdef CONFIG_KSU_SUSFS
+char *saved_boot_config;
+#else
 static char *saved_boot_config;
+#endif
 
 static int boot_config_proc_show(struct seq_file *m, void *v)
 {
